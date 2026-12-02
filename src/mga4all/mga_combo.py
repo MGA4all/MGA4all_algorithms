@@ -4,6 +4,12 @@ import numpy as np
 import pandas as pd
 import pypsa
 
+from .direction_similarity_checks import (
+    is_different_enough,
+    perturb_noise,
+    perturb_rank_flip,
+)
+from .mga_random_directions import generate_random_weights
 from .model_interface_pypsa import (
     add_slack_constraint,
     assign_mga_objective,
@@ -13,7 +19,6 @@ from .model_interface_pypsa import (
     match_config_techs_to_model_techs,
     solve_network,
 )
-from .mga_random_directions import generate_random_weights
 from .utils import alternatives_dict_to_frame, save_network
 from .validate import ComboConfig
 
@@ -59,9 +64,7 @@ def generate_sparse_integer_weights(
         raise ValueError("k must be >= 1")
 
     if k > n:
-        raise ValueError(
-            f"k={k} cannot exceed number of variables ({n})"
-        )
+        raise ValueError(f"k={k} cannot exceed number of variables ({n})")
 
     candidates = []
 
@@ -86,9 +89,8 @@ def generate_sparse_integer_weights(
                         columns=range(1, alternatives + 1),
                     )
 
-    raise ValueError(
-        f"Only {len(candidates)} unique weight vectors exist."
-    )
+    raise ValueError(f"Only {len(candidates)} unique weight vectors exist.")
+
 
 def generate_combined_weights(
     index: pd.Index,
@@ -117,7 +119,7 @@ def generate_combined_weights(
     minmax_weights = generate_sparse_integer_weights(index, n_minmax, k_max)
 
     combined_weights = pd.concat(
-        [minmax_weights,random_weights],
+        [minmax_weights, random_weights],
         axis=1,
         ignore_index=True,
     )
@@ -131,7 +133,7 @@ def generate_combined_weights(
         candidate_weights = combined_weights
         accepted[1] = candidate_weights[1]
 
-        for col in candidate_weights.columns[n_minmax+1:]:
+        for col in candidate_weights.columns[n_minmax + 1 :]:
             weights = candidate_weights[col]
 
             if is_different_enough(

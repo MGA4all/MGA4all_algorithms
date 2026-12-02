@@ -129,9 +129,9 @@ def random_directions_algorithm(
 
     # Pre-compute all randomised weights; helps with parallelisation
     mga_weights = generate_random_weights(
-        index=deployed_capacity_series.index, 
-        alternatives=config.alternatives, 
-        adaptive=adaptive
+        index=deployed_capacity_series.index,
+        alternatives=config.alternatives,
+        adaptive=adaptive,
     )
 
     for iteration, weights in mga_weights.items():

@@ -47,13 +47,14 @@ def create_target_variables(config: HopSkipJumpConfig, network_mga):
 
     return target_techs, deployed_capacity_series, spatial
 
+
 #
-#def compute_hsj_weights(
+# def compute_hsj_weights(
 #    deployed_capacity_series,
 #    previous_weights_series,
 #    noise_threshold=0.001,
 #    weighting_method="integer",
-#):
+# ):
 #    mga_weights_series = previous_weights_series
 #    new_weights_series = deployed_capacity_series
 #    if weighting_method == "integer":
@@ -61,6 +62,7 @@ def create_target_variables(config: HopSkipJumpConfig, network_mga):
 #    mga_weights_series += new_weights_series
 #    return mga_weights_series
 #
+
 
 def compute_diversification_weights(
     deployed_capacity_series,

@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 
+
 def alternatives_dict_to_frame(alternatives_dict: dict):
     df = pd.DataFrame(alternatives_dict).fillna(0).round(2)
     return df
