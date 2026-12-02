@@ -51,15 +51,15 @@ def create_target_variables(config: RandomDirectionsConfig, network_mga):
 
 def generate_random_weights(
     index: pd.Index,
-    config: RandomDirectionsConfig,
+    alternatives: int,
     adaptive: bool = False,
 ) -> pd.DataFrame:
     """Generate random weights using index of deployed_capacity."""
-    random_values = np.random.uniform(-1, 1, size=(len(index), config.alternatives))
+    random_values = np.random.uniform(-1, 1, size=(len(index), alternatives))
     candidate_weights = pd.DataFrame(
         np.round(random_values, 2),
         index=index,
-        columns=range(1, config.alternatives + 1),
+        columns=range(1, alternatives + 1),
     )
 
     MAX_NOISE_ATTEMPTS = 50
@@ -129,7 +129,9 @@ def random_directions_algorithm(
 
     # Pre-compute all randomised weights; helps with parallelisation
     mga_weights = generate_random_weights(
-        index=deployed_capacity_series.index, config=config, adaptive=adaptive
+        index=deployed_capacity_series.index, 
+        alternatives=config.alternatives, 
+        adaptive=adaptive
     )
 
     for iteration, weights in mga_weights.items():

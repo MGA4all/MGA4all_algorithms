@@ -1,4 +1,4 @@
-from math import comb
+from itertools import combinations, product
 
 import numpy as np
 import pandas as pd
@@ -13,6 +13,7 @@ from .model_interface_pypsa import (
     match_config_techs_to_model_techs,
     solve_network,
 )
+from .mga_random_directions import generate_random_weights
 from .utils import alternatives_dict_to_frame, save_network
 from .validate import ComboConfig
 
@@ -46,76 +47,55 @@ def create_target_variables(config: ComboConfig, network_mga):
     return target_techs, deployed_capacity_series, spatial
 
 
-def generate_random_weights(index: pd.Index, alternatives: int) -> pd.DataFrame:
-    """Generate uniformly-random weights using index of deployed_capacity."""
-    random_values = np.random.uniform(-1, 1, size=(len(index), alternatives))
-    return pd.DataFrame(
-        np.round(random_values, 2),
-        index=index,
-        columns=range(1, alternatives + 1),
-    )
-
-
 def generate_sparse_integer_weights(
     index: pd.Index,
     alternatives: int,
-    k_max: int,
-    rng: np.random.Generator | None = None,
+    k: int,
 ) -> pd.DataFrame:
-
-    if rng is None:
-        rng = np.random.default_rng()
 
     n = len(index)
 
-    k_min = 1
+    if k < 1:
+        raise ValueError("k must be >= 1")
 
-    if k_max < 1:
-        raise ValueError("k_max must be greater than or equal to 1")
-
-    if k_max > n:
-        raise ValueError(f"k_max={k_max} cannot exceed number of variables ({n})")
-
-    max_unique = sum(comb(n, k) * (2**k) for k in range(k_min, k_max + 1))
-
-    if alternatives > max_unique:
+    if k > n:
         raise ValueError(
-            f"Requested {alternatives} alternatives, "
-            f"but only {max_unique} unique weight vectors exist."
+            f"k={k} cannot exceed number of variables ({n})"
         )
 
-    weights = np.zeros((n, alternatives), dtype=int)
+    candidates = []
 
-    seen = set()
+    for current_k in range(k, n + 1):
 
-    for j in range(alternatives):
+        for selected in combinations(range(n), current_k):
+            for signs in product((-1, 1), repeat=current_k):
 
-        while True:
-            k = rng.integers(k_min, k_max + 1)
-            candidate = np.zeros(n, dtype=int)
+                w = np.zeros(n, dtype=int)
 
-            selected = rng.choice(n, size=k, replace=False)
-            candidate[selected] = rng.choice([-1, 1], size=k)
+                for idx, sign in zip(selected, signs):
+                    w[idx] = sign
 
-            signature = tuple(candidate)
+                candidates.append(w)
 
-            if signature not in seen:
-                seen.add(signature)
-                weights[:, j] = candidate
-                break
+                if len(candidates) >= alternatives:
+                    weights = np.column_stack(candidates)
 
-    return pd.DataFrame(
-        weights,
-        index=index,
-        columns=range(1, alternatives + 1),
+                    return pd.DataFrame(
+                        weights,
+                        index=index,
+                        columns=range(1, alternatives + 1),
+                    )
+
+    raise ValueError(
+        f"Only {len(candidates)} unique weight vectors exist."
     )
-
 
 def generate_combined_weights(
     index: pd.Index,
     config: ComboConfig,
     random_share: float,
     minmax_share: float,
+    adaptive: bool,
     k_max: int,
 ) -> pd.DataFrame:
     """
@@ -133,20 +113,54 @@ def generate_combined_weights(
     n_random = round(config.alternatives * random_share)
     n_minmax = config.alternatives - n_random
 
-    random_weights = generate_random_weights(index, n_random)
+    random_weights = generate_random_weights(index, n_random, adaptive=False)
     minmax_weights = generate_sparse_integer_weights(index, n_minmax, k_max)
 
     combined_weights = pd.concat(
-        [random_weights, minmax_weights],
+        [minmax_weights,random_weights],
         axis=1,
         ignore_index=True,
     )
 
-    combined_weights = combined_weights.sample(axis=1, frac=1)
-
     combined_weights.columns = range(1, config.alternatives + 1)
 
-    return combined_weights
+    MAX_NOISE_ATTEMPTS = 50
+
+    if adaptive:
+        accepted = {}
+        candidate_weights = combined_weights
+        accepted[1] = candidate_weights[1]
+
+        for col in candidate_weights.columns[n_minmax+1:]:
+            weights = candidate_weights[col]
+
+            if is_different_enough(
+                weights,
+                accepted,
+                cosine_threshold=0.97,
+                ranking_threshold=0.9,
+            ):
+                accepted[col] = weights
+            else:
+                # 1. Ranking perturbation first
+                candidate = perturb_rank_flip(weights)
+                # 2. Noise perturbation if needed
+                attempt = 0
+                while (
+                    not is_different_enough(candidate, accepted)
+                    and attempt < MAX_NOISE_ATTEMPTS
+                ):
+                    candidate = perturb_noise(
+                        candidate, noise_scale=0.03 * (attempt + 1)
+                    )
+                    attempt += 1
+                # Final accepted candidate
+                accepted[col] = candidate
+        accepted_weights = alternatives_dict_to_frame(accepted)
+    else:
+        accepted_weights = combined_weights
+
+    return accepted_weights
 
 
 def update_mga_objective(
@@ -164,6 +178,7 @@ def combo_algorithm(
     random_share: float = 0.25,
     minmax_share: float = 0.75,
     k_max: int = 2,
+    adaptive: bool = False,
     export_nc: str | bool = False,
 ):
     mga_alternatives = {}
@@ -184,6 +199,7 @@ def combo_algorithm(
         config=config,
         random_share=random_share,
         minmax_share=minmax_share,
+        adaptive=adaptive,
         k_max=k_max,
     )
 
