@@ -6,14 +6,14 @@
 [![pre-commit.ci status](https://results.pre-commit.ci/badge/github/MGA4all/MGA4all_algorithms/main.svg)](https://results.pre-commit.ci/latest/github/MGA4all/MGA4all_algorithms/main)
 
 # MGA4all - algorithms
-Various Modelling to Generate Alternative (MGA) algorithms for different energy system optimisation modelling frameworks
+Various Modelling to Generate Alternative (MGA) algorithms for different energy system optimisation modelling frameworks. All the implemented methods feature various novel upgrades and customisation possibilities compared to their first appearance in the literature.
 
 ## Implemented Algorithms and supported model backends
 
 | Algorithm                                                                     | PyPSA + linopy |
 |-------------------------------------------------------------------------------|----------------|
 | [Combo](https://doi.org/10.1088/2753-3751/ad7d10)                             | ✅             |
-| [SPORES](https://doi.org/10.1016/j.joule.2020.08.002) (new, improved version) | ✅             |
+| [SPORES](https://doi.org/10.1016/j.joule.2020.08.002)                          | ✅             |
 | [Random Directions](https://doi.org/10.1016/j.energy.2017.03.043)             | ✅             |
 | [Min-Max](https://doi.org/10.1021/es301249p) (acessible within Combo)         | ✅             |
 | [Hop-Skip-JUmp](https://doi.org/10.1016/j.eneco.2010.05.002)                  | ✅             |
