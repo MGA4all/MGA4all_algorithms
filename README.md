@@ -33,7 +33,7 @@ We recommend using Pixi to create and manage MGA4all environments. Pixi automati
 If you don't have Pixi on your system, follow the official Pixi [installation instructions](https://pixi.prefix.dev/latest/installation/).
 
 ### Install MGA4all
-Clone the repository and install the environment: `git clone https://github.com/MGA4all/MGA4all.git`.
+Clone the repository and install the environment: `git clone https://github.com/MGA4all/MGA4all_algorithms.git`.
 Then, within the directory of the cloned repository, run:
 ```
 pixi install
