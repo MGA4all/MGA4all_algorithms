@@ -215,6 +215,30 @@ def extract_diversified_capacity(target_techs, network):
 
     return deployed_capacity_series_spatial, deployed_capacity_series_aggregate
 
+def extract_tech_carrier_pairs(target_techs, network):
+    component_tables = {
+        "Generator": (network.generators, "carrier"),
+        "Link": (network.links, "carrier"),
+        "Process": (network.processes, "carrier"),
+        "StorageUnit": (network.storage_units, "carrier"),
+        "Store": (network.stores, "carrier"),
+        "Line": (network.lines, "carrier"),
+    }
+    matched_assets_buses = {}
+
+    for component, carriers in target_techs.items():
+        df, carrier_col = component_tables[component]
+
+        filtered = df[df[carrier_col].isin(carriers)].carrier
+
+        matched_assets_buses[component] = filtered
+
+    matched_assets_buses = pd.Series(
+        {k: v for inner in matched_assets_buses.values() for k, v in inner.items()}
+    )
+
+    return matched_assets_buses
+
 
 def extract_intensified_capacity(target_techs, config, network):
     component_tables = {

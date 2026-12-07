@@ -19,6 +19,7 @@ from .model_interface_pypsa import (
     extract_oracle_poi_expressions,
     extract_oracle_projection_cut_normal,
     match_config_techs_to_model_techs,
+    extract_tech_carrier_pairs,
     solve_network,
 )
 from .utils import (
@@ -100,6 +101,33 @@ def generate_integer_weights(
                 weights.loc[tech, f"{tech}-{direction}"] = -1
     return weights
 
+def generate_integer_weights_grouped(
+    deployed_capacity_series: pd.Series,
+    groups: pd.Series,
+) -> pd.DataFrame:
+
+    categories = groups.unique()
+
+    columns = [
+        f"{cat}-{direction}"
+        for cat in categories
+        for direction in ("max", "min")
+    ]
+
+    weights = pd.DataFrame(
+        0.0,
+        index=deployed_capacity_series.index,
+        columns=columns,
+    )
+
+    for category in categories:
+
+        members = groups[groups == category].index
+
+        weights.loc[members, f"{category}-min"] = 1.0
+        weights.loc[members, f"{category}-max"] = -1.0
+
+    return weights
 
 def update_mga_objective(
     network_mga, model_mga, mga_weights_series, target_techs, spatial
@@ -382,7 +410,9 @@ def oracle_algorithm(
     # ------------------------------------------------------------
 
     if spatial:
-        mga_weights = generate_integer_weights(deployed_capacity_series, config)
+        # mga_weights = generate_integer_weights(deployed_capacity_series, config)
+        groups = extract_tech_carrier_pairs(target_techs, network_mga)
+        mga_weights = generate_integer_weights_grouped(deployed_capacity_series, groups)
     else:
         mga_weights = generate_integer_weights(
             deployed_capacity_series_aggregate, config
