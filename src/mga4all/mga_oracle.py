@@ -28,8 +28,9 @@ from .utils import (
     normalise_point,
     save_network,
 )
-from .validate import ORACLEConfig
+from .validate import ORACLEConfig, RandomDirectionsConfig
 
+from .mga_random_directions import generate_random_weights
 
 @dataclass
 class OuterApproximation:
@@ -404,15 +405,30 @@ def oracle_algorithm(
         target_techs, network_costopt
     )
     spatial = spatially_explicit
+    initial_points=config.initial_points
 
     # ------------------------------------------------------------
     # STEP 0. Initialise extreme points via targeted min/max
     # ------------------------------------------------------------
 
-    if spatial:
-        # mga_weights = generate_integer_weights(deployed_capacity_series, config)
+    if spatial and initial_points=='techs':
         groups = extract_tech_carrier_pairs(target_techs, network_mga)
         mga_weights = generate_integer_weights_grouped(deployed_capacity_series, groups)
+    elif spatial and initial_points=='all':
+        mga_weights = generate_integer_weights(deployed_capacity_series, config)
+    elif spatial and initial_points=='auto':
+        temp_config = config.model_dump()
+        temp_config["alternatives"] = 20
+        temp_config["intensified_technologies"] = temp_config.pop(
+            "diversified_technologies"
+        )
+        temp_config = RandomDirectionsConfig.model_validate(temp_config)
+        # Pre-compute all randomised weights
+        mga_weights = generate_random_weights(
+            index=deployed_capacity_series.index,
+            alternatives=temp_config.alternatives,
+            adaptive=True,
+        )
     else:
         mga_weights = generate_integer_weights(
             deployed_capacity_series_aggregate, config

@@ -119,3 +119,193 @@ def create_pypsa_network(num_snapshots=24) -> pypsa.Network:
         )
 
     return example_network
+
+def create_medium_pypsa_network(
+    num_snapshots=24,
+) -> pypsa.Network:
+    """Create a 9-bus radial benchmark network."""
+
+    base_network = load_from_cache_or_fetch_scigrid_de()
+
+    network = pypsa.Network(
+        snapshots=pd.date_range(
+            "2025-01-01",
+            periods=num_snapshots,
+            freq="h",
+        )
+    )
+
+    # ------------------------------------------------------------------
+    # carriers
+    # ------------------------------------------------------------------
+
+    for carrier in [
+        "AC",
+        "transmission",
+        "gas",
+        "solar",
+        "wind",
+        "battery",
+    ]:
+        network.add("Carrier", carrier)
+
+    # ------------------------------------------------------------------
+    # buses
+    # ------------------------------------------------------------------
+
+    buses = [
+        "bus0",
+        "bus1",
+        "bus2",
+        "bus3",
+        "bus4",
+        "bus5",
+        "bus6",
+        "bus7",
+        "bus8",
+    ]
+
+    for bus in buses:
+        network.add(
+            "Bus",
+            bus,
+            carrier="AC",
+        )
+
+    # ------------------------------------------------------------------
+    # radial topology
+    # ------------------------------------------------------------------
+
+    branch_connections = [
+        ("bus0", "bus1"),
+        ("bus1", "bus2"),
+        ("bus0", "bus3"),
+        ("bus3", "bus4"),
+        ("bus0", "bus5"),
+        ("bus5", "bus6"),
+        ("bus0", "bus7"),
+        ("bus7", "bus8"),
+    ]
+
+    for i, (bus0, bus1) in enumerate(branch_connections):
+
+        network.add(
+            "Line",
+            f"line{i}",
+            carrier="transmission",
+            bus0=bus0,
+            bus1=bus1,
+            type="149-AL1/24-ST1A 10.0",
+            length=50,
+            s_nom=0,
+            s_nom_extendable=True,
+            s_nom_max=1000,
+            capital_cost=1000,
+        )
+
+    # ------------------------------------------------------------------
+    # Select representative locations from SciGRID
+    # ------------------------------------------------------------------
+
+    load_names = (
+        base_network.loads.index
+        .dropna()
+        .unique()
+    )
+
+    load_names = list(load_names[:9])
+
+    solar_profiles = [
+        g for g in base_network.generators.index
+        if "Solar" in g
+    ]
+    
+    wind_profiles = [
+        g for g in base_network.generators.index
+        if "Wind" in g
+    ]
+    
+    # ------------------------------------------------------------------
+    # Assets
+    # ------------------------------------------------------------------
+
+    for i, bus in enumerate(buses):
+
+        load_name = load_names[i]
+
+        network.add(
+            "Load",
+            f"load_{bus}",
+            bus=bus,
+            p_set=base_network.loads_t.p_set[
+                load_name
+            ].values[:num_snapshots],
+        )
+
+        solar_name = solar_profiles[
+            i % len(solar_profiles)
+        ]
+
+        wind_name = wind_profiles[
+            i % len(wind_profiles)
+        ]
+
+        network.add(
+            "Generator",
+            f"gas_{bus}",
+            carrier="gas",
+            bus=bus,
+            p_nom=0,
+            p_nom_extendable=True,
+            p_nom_max=1000,
+            capital_cost=2000,
+            marginal_cost=0,
+        )
+
+        network.add(
+            "Generator",
+            f"solar_{bus}",
+            carrier="solar",
+            bus=bus,
+            p_nom=0,
+            p_nom_extendable=True,
+            p_nom_max=1000,
+            capital_cost=400,
+            marginal_cost=0,
+            p_max_pu=base_network.generators_t.p_max_pu[
+                solar_name
+            ].values[:num_snapshots],
+        )
+
+        network.add(
+            "Generator",
+            f"wind_{bus}",
+            carrier="wind",
+            bus=bus,
+            p_nom=0,
+            p_nom_extendable=True,
+            p_nom_max=1000,
+            capital_cost=500,
+            marginal_cost=0,
+            p_max_pu=base_network.generators_t.p_max_pu[
+                wind_name
+            ].values[:num_snapshots],
+        )
+
+        network.add(
+            "StorageUnit",
+            f"battery_{bus}",
+            carrier="battery",
+            bus=bus,
+            p_nom=0,
+            p_nom_extendable=True,
+            p_nom_max=300,
+            max_hours=5,
+            capital_cost=500,
+            marginal_cost=0,
+            efficiency_store=0.95,
+            efficiency_dispatch=0.95,
+            cyclic_state_of_charge=False,
+        )
+
+    return network

@@ -144,6 +144,11 @@ class ORACLEConfig(BaseModel):
     """Whether to target MGA variables per node or at the system level only."""
     intensified_technologies: list[str] = Field(min_length=0)
     """Which technologies to intensify (max/min) to initialise the algorithm."""
+    initial_points: Literal["techs", "auto", "all"] = "all"
+    """How to generate initial points for ORACLE."""
+    """'techs' generates them via min-max of the aggregated intensified technologies."""
+    """'auto' uses MGA4all algorithms that explore a large full-dimensional space quickly."""
+    """'all' uses min-max for every (spatially-explicit) decision variable. Takes a long time for large models."""
 
     @staticmethod
     def find_duplicates(items: list) -> list:
