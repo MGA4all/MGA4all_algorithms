@@ -419,8 +419,8 @@ def oracle_algorithm(
     elif spatial and initial_points=='auto':
         temp_config = config.model_dump()
         temp_config["alternatives"] = 20
-        temp_config["intensified_technologies"] = temp_config.pop(
-            "diversified_technologies"
+        temp_config["diversified_technologies"] = temp_config.pop(
+            "intensified_technologies"
         )
         temp_config = RandomDirectionsConfig.model_validate(temp_config)
         # Pre-compute all randomised weights
