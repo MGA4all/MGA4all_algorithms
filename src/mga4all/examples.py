@@ -123,7 +123,7 @@ def create_pypsa_network(num_snapshots=24) -> pypsa.Network:
 def create_medium_pypsa_network(
     num_snapshots=24,
 ) -> pypsa.Network:
-    """Create a 9-bus radial benchmark network."""
+    """Create a 5-bus radial benchmark network."""
 
     base_network = load_from_cache_or_fetch_scigrid_de()
 
@@ -160,9 +160,6 @@ def create_medium_pypsa_network(
         "bus3",
         "bus4",
         "bus5",
-        "bus6",
-        "bus7",
-        "bus8",
     ]
 
     for bus in buses:
@@ -178,13 +175,10 @@ def create_medium_pypsa_network(
 
     branch_connections = [
         ("bus0", "bus1"),
-        ("bus1", "bus2"),
+        ("bus0", "bus2"),
         ("bus0", "bus3"),
-        ("bus3", "bus4"),
+        ("bus0", "bus4"),
         ("bus0", "bus5"),
-        ("bus5", "bus6"),
-        ("bus0", "bus7"),
-        ("bus7", "bus8"),
     ]
 
     for i, (bus0, bus1) in enumerate(branch_connections):
@@ -250,17 +244,6 @@ def create_medium_pypsa_network(
             i % len(wind_profiles)
         ]
 
-        network.add(
-            "Generator",
-            f"gas_{bus}",
-            carrier="gas",
-            bus=bus,
-            p_nom=0,
-            p_nom_extendable=True,
-            p_nom_max=1000,
-            capital_cost=2000,
-            marginal_cost=0,
-        )
 
         network.add(
             "Generator",
@@ -307,5 +290,20 @@ def create_medium_pypsa_network(
             efficiency_dispatch=0.95,
             cyclic_state_of_charge=False,
         )
+
+        if i in [2,4]:        
+            network.add(
+                "Generator",
+                f"gas_{bus}",
+                carrier="gas",
+                bus=bus,
+                p_nom=0,
+                p_nom_extendable=True,
+                p_nom_max=1000,
+                capital_cost=2000,
+                marginal_cost=0,
+            )
+        else:
+            pass
 
     return network
