@@ -46,7 +46,7 @@ def create_pypsa_network(num_snapshots=24) -> pypsa.Network:
         s_nom=0,
         s_nom_extendable=True,
         s_nom_max=1000,
-        capital_cost=1000,
+        capital_cost=50000,
     )
 
     # Add a candidate gas generator at bus1
@@ -58,8 +58,9 @@ def create_pypsa_network(num_snapshots=24) -> pypsa.Network:
         p_nom=0,
         p_nom_extendable=True,
         p_nom_max=1000,
-        capital_cost=2000,
-        marginal_cost=0,
+        capital_cost=45000 ,	
+        marginal_cost=50,
+        efficiency=0.6,
     )
 
     # Add load at bus2
@@ -80,8 +81,8 @@ def create_pypsa_network(num_snapshots=24) -> pypsa.Network:
             p_nom=0,
             p_nom_extendable=True,
             p_nom_max=1000,
-            capital_cost=400,
-            marginal_cost=0,
+            capital_cost=23000,
+            marginal_cost=0.0134,
             p_max_pu=base_network.generators_t.p_max_pu.loc[
                 :, "384_220kV Solar"
             ].values[:num_snapshots],
@@ -95,8 +96,8 @@ def create_pypsa_network(num_snapshots=24) -> pypsa.Network:
             p_nom=0,
             p_nom_extendable=True,
             p_nom_max=1000,
-            capital_cost=500,
-            marginal_cost=0,
+            capital_cost=50000,
+            marginal_cost=1.9,
             p_max_pu=base_network.generators_t.p_max_pu.loc[
                 :, "457 Wind Onshore"
             ].values[:num_snapshots],
@@ -111,8 +112,8 @@ def create_pypsa_network(num_snapshots=24) -> pypsa.Network:
             p_nom_extendable=True,
             p_nom_max=300,
             max_hours=5,
-            capital_cost=500,
-            marginal_cost=0,
+            capital_cost=85000,
+            marginal_cost=0.01,
             efficiency_store=0.95,
             efficiency_dispatch=0.95,
             cyclic_state_of_charge=False,
@@ -194,7 +195,7 @@ def create_medium_pypsa_network(
             s_nom=0,
             s_nom_extendable=True,
             s_nom_max=1000,
-            capital_cost=1000,
+            capital_cost=5000,
         )
 
     # ------------------------------------------------------------------
@@ -253,8 +254,8 @@ def create_medium_pypsa_network(
             p_nom=0,
             p_nom_extendable=True,
             p_nom_max=1000,
-            capital_cost=400,
-            marginal_cost=0,
+            capital_cost=23000,
+            marginal_cost=0.0134,
             p_max_pu=base_network.generators_t.p_max_pu[
                 solar_name
             ].values[:num_snapshots],
@@ -268,8 +269,8 @@ def create_medium_pypsa_network(
             p_nom=0,
             p_nom_extendable=True,
             p_nom_max=1000,
-            capital_cost=500,
-            marginal_cost=0,
+            capital_cost=50000,
+            marginal_cost=1.9,
             p_max_pu=base_network.generators_t.p_max_pu[
                 wind_name
             ].values[:num_snapshots],
@@ -284,8 +285,8 @@ def create_medium_pypsa_network(
             p_nom_extendable=True,
             p_nom_max=300,
             max_hours=5,
-            capital_cost=500,
-            marginal_cost=0,
+            capital_cost=85000,
+            marginal_cost=0.01,
             efficiency_store=0.95,
             efficiency_dispatch=0.95,
             cyclic_state_of_charge=False,
@@ -300,8 +301,8 @@ def create_medium_pypsa_network(
                 p_nom=0,
                 p_nom_extendable=True,
                 p_nom_max=1000,
-                capital_cost=2000,
-                marginal_cost=0,
+                capital_cost=45000 ,	
+                marginal_cost=50,
             )
         else:
             pass
