@@ -195,7 +195,7 @@ def create_medium_pypsa_network(
             s_nom=0,
             s_nom_extendable=True,
             s_nom_max=1000,
-            capital_cost=5000,
+            capital_cost=50000,
         )
 
     # ------------------------------------------------------------------
