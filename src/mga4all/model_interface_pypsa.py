@@ -439,9 +439,15 @@ def assign_mga_objective(
 
 def solve_network(network_mga):
 
-    status = network_mga.optimize.solve_model()
+    status, condition = network_mga.optimize.solve_model()
 
-    return status
+    if status != "ok" or condition != "optimal":
+        raise RuntimeError(
+            "MGA optimisation did not terminate optimally: "
+            f"status={status}, condition={condition}"
+        )
+
+    return status, condition
 
 
 def extract_oracle_poi_expressions(
