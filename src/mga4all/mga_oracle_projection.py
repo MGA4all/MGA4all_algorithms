@@ -582,8 +582,10 @@ def oracle_projections_algorithm(
     # Initialise outer approximation
     # ------------------------------------------------------------
 
-    lb_norm = np.zeros(len(lb))
-    ub_norm = np.ones(len(lb))
+    box_tolerance = 1e-5
+
+    lb_norm = -box_tolerance * np.ones(len(lb))
+    ub_norm = (1.0 + box_tolerance) * np.ones(len(lb))
 
     A, b = initialise_outer_approximation(
         lb_norm,
@@ -796,14 +798,37 @@ def oracle_projections_algorithm(
         # STEP 9. Geometric consistency checks
         # --------------------------------------------------------
 
-        # The new feasible point must satisfy the updated
-        # outer approximation, up to numerical tolerance.
-        if not outer.contains(z_new_norm, tol=1e-6):
+        violations = outer.A @ z_new_norm - outer.b
+
+        max_violation = float(np.max(violations))
+
+        if max_violation > 1e-6:
+
+            worst_constraint = int(np.argmax(violations))
+            n_dim = len(lb)
+
+            print("\n--- OUTER APPROXIMATION VIOLATION ---")
+            print("Iteration:", iteration)
+            print("Maximum violation:", max_violation)
+            print("Worst constraint index:", worst_constraint)
+
+            if worst_constraint < 2 * n_dim:
+                print("Violated constraint: INITIAL BOX")
+            else:
+                print("Violated constraint: SUPPORTING HALFSPACE")
+
+            print("Constraint normal:", outer.A[worst_constraint])
+            print("Constraint RHS:", outer.b[worst_constraint])
+            print(
+                "Constraint LHS:",
+                outer.A[worst_constraint] @ z_new_norm,
+            )
+
             raise RuntimeError(
                 "New MGA solution lies outside the outer approximation."
             )
 
-        # Check that the outer approximation remains feasible.
+        # Check that the updated outer approximation remains feasible.
         res = linprog(
             c=np.zeros(outer.A.shape[1]),
             A_ub=outer.A,
@@ -817,15 +842,8 @@ def oracle_projections_algorithm(
                 "Updated outer approximation is infeasible."
             )
 
-        print(
-            "Number of outer constraints:",
-            len(outer.b),
-        )
-
-        print(
-            "Number of inner points:",
-            len(inner_points_norm),
-        )
+        print("Number of outer constraints:", len(outer.b))
+        print("Number of inner points:", len(inner_points_norm))
 
         # --------------------------------------------------------
         # STEP 10. Store MGA alternative
