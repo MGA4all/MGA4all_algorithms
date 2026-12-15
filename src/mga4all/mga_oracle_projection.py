@@ -1,19 +1,21 @@
 from dataclasses import dataclass
+from itertools import combinations
 
 import numpy as np
 import pandas as pd
 import pypsa
 from scipy.optimize import linprog
-from itertools import combinations
 
+from .exploration_metrics import _convex_hull
+from .mga_random_directions import generate_random_weights
 from .model_interface_pypsa import (
     add_slack_constraint,
     assign_mga_objective,
     create_mga_model,
     extract_diversified_capacity,
     extract_minimum_feasible_cost,
-    match_config_techs_to_model_techs,
     extract_tech_carrier_pairs,
+    match_config_techs_to_model_techs,
     solve_network,
 )
 from .utils import (
@@ -22,9 +24,6 @@ from .utils import (
     save_network,
 )
 from .validate import ORACLEConfig, RandomDirectionsConfig
-from .exploration_metrics import _convex_hull
-
-from .mga_random_directions import generate_random_weights
 
 
 @dataclass
@@ -97,6 +96,7 @@ def generate_integer_weights(
                 weights.loc[tech, f"{tech}-{direction}"] = -1
     return weights
 
+
 def generate_integer_weights_grouped(
     deployed_capacity_series: pd.Series,
     groups: pd.Series,
@@ -105,9 +105,7 @@ def generate_integer_weights_grouped(
     categories = groups.unique()
 
     columns = [
-        f"{cat}-{direction}"
-        for cat in categories
-        for direction in ("max", "min")
+        f"{cat}-{direction}" for cat in categories for direction in ("max", "min")
     ]
 
     weights = pd.DataFrame(
@@ -124,6 +122,7 @@ def generate_integer_weights_grouped(
         weights.loc[members, f"{category}-max"] = -1.0
 
     return weights
+
 
 def update_mga_objective(
     network_mga, model_mga, mga_weights_series, target_techs, spatial
@@ -162,6 +161,7 @@ def initialise_outer_approximation(lb, ub):
         b.append(-lb[i])
 
     return np.asarray(A), np.asarray(b)
+
 
 def generate_pairwise_edge_normals(
     inner_points_norm: np.ndarray,
@@ -209,9 +209,7 @@ def generate_pairwise_edge_normals(
                 continue
 
             # Outward normal of counterclockwise polygon
-            normal_2d = np.array(
-                [edge[1], -edge[0]]
-            ) / edge_length
+            normal_2d = np.array([edge[1], -edge[0]]) / edge_length
 
             direction = np.zeros(n_dim)
 
@@ -227,6 +225,7 @@ def generate_pairwise_edge_normals(
             )
 
     return candidates
+
 
 def compute_support_gap(
     direction: np.ndarray,
@@ -258,9 +257,7 @@ def compute_support_gap(
         raise ValueError("Direction has incorrect dimensionality.")
 
     # Inner support value
-    beta_inner = float(
-        np.max(inner_points @ direction)
-    )
+    beta_inner = float(np.max(inner_points @ direction))
 
     # Outer support value: Eq. (10) of Schricker et al.
     result = linprog(
@@ -272,9 +269,7 @@ def compute_support_gap(
     )
 
     if not result.success:
-        raise RuntimeError(
-            f"Outer support LP failed: {result.message}"
-        )
+        raise RuntimeError(f"Outer support LP failed: {result.message}")
 
     beta_outer = float(direction @ result.x)
 
@@ -290,6 +285,7 @@ def compute_support_gap(
 
     return max(0.0, gap), beta_inner, beta_outer
 
+
 def rank_projection_gap_directions(
     inner_points_norm: np.ndarray,
     outer: OuterApproximation,
@@ -304,9 +300,7 @@ def rank_projection_gap_directions(
     ranked_candidates : list[dict]
         Candidate directions ordered by decreasing support gap.
     """
-    candidates = generate_pairwise_edge_normals(
-        inner_points_norm
-    )
+    candidates = generate_pairwise_edge_normals(inner_points_norm)
 
     # Remove duplicate directions
     unique_candidates = []
@@ -352,6 +346,7 @@ def rank_projection_gap_directions(
 
     return ranked_candidates
 
+
 def projection_direction_to_mga_weights(
     direction: np.ndarray,
     lb: pd.Series,
@@ -387,9 +382,7 @@ def projection_direction_to_mga_weights(
         raise ValueError("Lower and upper bounds must have identical indices.")
 
     if direction.shape != (len(lb),):
-        raise ValueError(
-            "Search direction dimensionality does not match active PoIs."
-        )
+        raise ValueError("Search direction dimensionality does not match active PoIs.")
 
     if not np.isfinite(direction).all():
         raise ValueError("Search direction contains non-finite values.")
@@ -410,7 +403,6 @@ def projection_direction_to_mga_weights(
         raise ValueError("Invalid directional objective weights.")
 
     weights_active = weights_active / scale
-
 
     # Restore the complete PoI index.
     weights = pd.Series(
@@ -456,18 +448,18 @@ def oracle_projections_algorithm(
         target_techs, network_costopt
     )
     spatial = spatially_explicit
-    initial_points=config.initial_points
+    initial_points = config.initial_points
 
     # ------------------------------------------------------------
     # STEP 0. Initialise extreme points via targeted min/max
     # ------------------------------------------------------------
 
-    if spatial and initial_points=='techs':
+    if spatial and initial_points == "techs":
         groups = extract_tech_carrier_pairs(target_techs, network_mga)
         mga_weights = generate_integer_weights_grouped(deployed_capacity_series, groups)
-    elif spatial and initial_points=='all':
+    elif spatial and initial_points == "all":
         mga_weights = generate_integer_weights(deployed_capacity_series, config)
-    elif spatial and initial_points=='auto':
+    elif spatial and initial_points == "auto":
         temp_config = config.model_dump()
         temp_config["alternatives"] = 20
         temp_config["diversified_technologies"] = temp_config.pop(
@@ -547,8 +539,7 @@ def oracle_projections_algorithm(
 
     if len(lb) < 2:
         raise ValueError(
-            "Projection-based exploration requires at least "
-            "two active dimensions."
+            "Projection-based exploration requires at least " "two active dimensions."
         )
 
     # ------------------------------------------------------------
@@ -557,12 +548,8 @@ def oracle_projections_algorithm(
 
     initial_points_method = config.initial_points
 
-    bounds_certified = (
-        initial_points_method == "all"
-        or (
-            not spatial
-            and initial_points_method in ("all", "techs")
-        )
+    bounds_certified = initial_points_method == "all" or (
+        not spatial and initial_points_method in ("all", "techs")
     )
 
     if not bounds_certified:
@@ -589,9 +576,7 @@ def oracle_projections_algorithm(
     )
 
     if not np.isfinite(inner_points_norm).all():
-        raise ValueError(
-            "Non-finite values in normalised initial alternatives."
-        )
+        raise ValueError("Non-finite values in normalised initial alternatives.")
 
     # ------------------------------------------------------------
     # Initialise outer approximation
@@ -629,10 +614,7 @@ def oracle_projections_algorithm(
     # criterion until DoE_VESA is implemented in Stage 4.
     max_support_gap = np.inf
 
-    while (
-        max_support_gap > delta_convergence
-        and iteration <= max_iterations
-    ):
+    while max_support_gap > delta_convergence and iteration <= max_iterations:
 
         print(f"\nIteration {iteration}")
 
@@ -646,9 +628,7 @@ def oracle_projections_algorithm(
         )
 
         if not ranked_directions:
-            print(
-                "No candidate directions with positive support gaps."
-            )
+            print("No candidate directions with positive support gaps.")
             break
 
         best_candidate = ranked_directions[0]
@@ -676,9 +656,7 @@ def oracle_projections_algorithm(
         # --------------------------------------------------------
 
         if max_support_gap <= delta_convergence:
-            print(
-                "Maximum support gap below convergence tolerance."
-            )
+            print("Maximum support gap below convergence tolerance.")
             break
 
         # --------------------------------------------------------
@@ -726,9 +704,7 @@ def oracle_projections_algorithm(
             z_new_full = z_new_full.reindex(poi_index_full)
 
         if z_new_full.isna().any():
-            raise ValueError(
-                "Directional MGA solution contains missing PoI values."
-            )
+            raise ValueError("Directional MGA solution contains missing PoI values.")
 
         # Restrict to active geometric dimensions.
         z_new = z_new_full.loc[lb.index]
@@ -748,9 +724,7 @@ def oracle_projections_algorithm(
         # --------------------------------------------------------
 
         if not np.isfinite(z_new_norm).all():
-            raise ValueError(
-                "Non-finite values in normalised MGA solution."
-            )
+            raise ValueError("Non-finite values in normalised MGA solution.")
 
         violations = outer.A @ z_new_norm - outer.b
 
@@ -763,9 +737,7 @@ def oracle_projections_algorithm(
 
             if worst_constraint < 2 * n_dim:
                 variable_idx = worst_constraint // 2
-                constraint_type = (
-                    f"initial box, variable={lb.index[variable_idx]}"
-                )
+                constraint_type = f"initial box, variable={lb.index[variable_idx]}"
             else:
                 constraint_type = "supporting halfspace"
 
@@ -789,16 +761,12 @@ def oracle_projections_algorithm(
         #
         #     best_direction @ z <= beta_new
 
-        beta_new = float(
-            best_direction @ z_new_norm
-        )
+        beta_new = float(best_direction @ z_new_norm)
 
         # Verify that the new supporting halfspace
         # contains all previously explored feasible points.
 
-        previous_support = float(
-            np.max(inner_points_norm @ best_direction)
-        )
+        previous_support = float(np.max(inner_points_norm @ best_direction))
 
         support_tolerance = 1e-4
 
@@ -854,9 +822,7 @@ def oracle_projections_algorithm(
         )
 
         if not res.success:
-            raise RuntimeError(
-                "Updated outer approximation is infeasible."
-            )
+            raise RuntimeError("Updated outer approximation is infeasible.")
 
         print("Number of outer constraints:", len(outer.b))
         print("Number of inner points:", len(inner_points_norm))

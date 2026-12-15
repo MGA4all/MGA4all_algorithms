@@ -58,7 +58,7 @@ def create_pypsa_network(num_snapshots=24) -> pypsa.Network:
         p_nom=0,
         p_nom_extendable=True,
         p_nom_max=1000,
-        capital_cost=45000 ,	
+        capital_cost=45000,
         marginal_cost=50,
         efficiency=0.6,
     )
@@ -120,6 +120,7 @@ def create_pypsa_network(num_snapshots=24) -> pypsa.Network:
         )
 
     return example_network
+
 
 def create_medium_pypsa_network(
     num_snapshots=24,
@@ -202,24 +203,14 @@ def create_medium_pypsa_network(
     # Select representative locations from SciGRID
     # ------------------------------------------------------------------
 
-    load_names = (
-        base_network.loads.index
-        .dropna()
-        .unique()
-    )
+    load_names = base_network.loads.index.dropna().unique()
 
     load_names = list(load_names[:9])
 
-    solar_profiles = [
-        g for g in base_network.generators.index
-        if "Solar" in g
-    ]
-    
-    wind_profiles = [
-        g for g in base_network.generators.index
-        if "Wind" in g
-    ]
-    
+    solar_profiles = [g for g in base_network.generators.index if "Solar" in g]
+
+    wind_profiles = [g for g in base_network.generators.index if "Wind" in g]
+
     # ------------------------------------------------------------------
     # Assets
     # ------------------------------------------------------------------
@@ -232,19 +223,12 @@ def create_medium_pypsa_network(
             "Load",
             f"load_{bus}",
             bus=bus,
-            p_set=base_network.loads_t.p_set[
-                load_name
-            ].values[:num_snapshots],
+            p_set=base_network.loads_t.p_set[load_name].values[:num_snapshots],
         )
 
-        solar_name = solar_profiles[
-            i % len(solar_profiles)
-        ]
+        solar_name = solar_profiles[i % len(solar_profiles)]
 
-        wind_name = wind_profiles[
-            i % len(wind_profiles)
-        ]
-
+        wind_name = wind_profiles[i % len(wind_profiles)]
 
         network.add(
             "Generator",
@@ -256,9 +240,9 @@ def create_medium_pypsa_network(
             p_nom_max=1000,
             capital_cost=23000,
             marginal_cost=0.0134,
-            p_max_pu=base_network.generators_t.p_max_pu[
-                solar_name
-            ].values[:num_snapshots],
+            p_max_pu=base_network.generators_t.p_max_pu[solar_name].values[
+                :num_snapshots
+            ],
         )
 
         network.add(
@@ -271,9 +255,9 @@ def create_medium_pypsa_network(
             p_nom_max=1000,
             capital_cost=50000,
             marginal_cost=1.9,
-            p_max_pu=base_network.generators_t.p_max_pu[
-                wind_name
-            ].values[:num_snapshots],
+            p_max_pu=base_network.generators_t.p_max_pu[wind_name].values[
+                :num_snapshots
+            ],
         )
 
         network.add(
@@ -292,7 +276,7 @@ def create_medium_pypsa_network(
             cyclic_state_of_charge=False,
         )
 
-        if i in [2,4]:        
+        if i in [2, 4]:
             network.add(
                 "Generator",
                 f"gas_{bus}",
@@ -301,7 +285,7 @@ def create_medium_pypsa_network(
                 p_nom=0,
                 p_nom_extendable=True,
                 p_nom_max=1000,
-                capital_cost=45000 ,	
+                capital_cost=45000,
                 marginal_cost=50,
             )
         else:

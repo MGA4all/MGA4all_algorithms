@@ -215,6 +215,7 @@ def extract_diversified_capacity(target_techs, network):
 
     return deployed_capacity_series_spatial, deployed_capacity_series_aggregate
 
+
 def extract_tech_carrier_pairs(target_techs, network):
     component_tables = {
         "Generator": (network.generators, "carrier"),
@@ -441,7 +442,7 @@ def solve_network(network_mga):
 
     status, condition = network_mga.optimize.solve_model()
 
-    if status != "ok": # or condition != "optimal":
+    if status != "ok":  # or condition != "optimal":
         raise RuntimeError(
             "MGA optimisation did not terminate optimally: "
             f"status={status}, condition={condition}"

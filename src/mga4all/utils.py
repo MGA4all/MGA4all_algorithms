@@ -34,6 +34,7 @@ def normalise_point(z, lb, ub):
 def denormalise_point(z_norm, lb, ub):
     return 0.5 * (ub - lb) * (z_norm + 1.0) + lb
 
+
 def normalise_projection_point(point, lb, ub):
     """
     Normalise a point to [0, 1]^m.

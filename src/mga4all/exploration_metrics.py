@@ -272,9 +272,7 @@ def _convex_hull(points):
 
     hull_points = hull_points[:hull_idx]
 
-    if len(hull_points) > 1 and np.array_equal(
-        hull_points[0], hull_points[-1]
-    ):
+    if len(hull_points) > 1 and np.array_equal(hull_points[0], hull_points[-1]):
         hull_points = hull_points[:-1]
 
     return hull_points
