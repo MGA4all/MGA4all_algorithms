@@ -13,11 +13,12 @@ Various Modelling to Generate Alternative (MGA) algorithms for different energy 
 | Algorithm                                                                     | PyPSA + linopy |
 |-------------------------------------------------------------------------------|----------------|
 | [Combo](https://doi.org/10.1088/2753-3751/ad7d10)                             | ✅             |
-| [SPORES](https://doi.org/10.1016/j.joule.2020.08.002)                          | ✅             |
+| [SPORES](https://doi.org/10.1016/j.joule.2020.08.002)                         | ✅             |
 | [Random Directions](https://doi.org/10.1016/j.energy.2017.03.043)             | ✅             |
 | [Min-Max](https://doi.org/10.1021/es301249p) (acessible within Combo)         | ✅             |
 | [Hop-Skip-JUmp](https://doi.org/10.1016/j.eneco.2010.05.002)                  | ✅             |
 | [G-ORACLE](https://doi.org/10.48550/arXiv.2610.32759)                         | ✅             |
+| [ORACLE-projections](https://doi.org/10.48550/arXiv.2611.21531)               | ✅             |
 
 ## Installation
 
