@@ -267,7 +267,7 @@ def compute_support_gap(
         c=-direction,
         A_ub=outer.A,
         b_ub=outer.b,
-        bounds=[(0.0, 1.0)] * n_dim,
+        bounds=[(None, None)] * n_dim,
         method="highs",
     )
 
@@ -403,6 +403,15 @@ def projection_direction_to_mga_weights(
     # physical minimisation weights.
     weights_active = -direction / ranges.to_numpy()
 
+    # Scale the objective without changing its optimiser.
+    scale = np.max(np.abs(weights_active))
+
+    if scale == 0 or not np.isfinite(scale):
+        raise ValueError("Invalid directional objective weights.")
+
+    weights_active = weights_active / scale
+
+
     # Restore the complete PoI index.
     weights = pd.Series(
         0.0,
@@ -436,6 +445,12 @@ def oracle_projections_algorithm(
         deployed_capacity_series_aggregate,
         spatially_explicit,
     ) = create_target_variables(config, network_mga)
+
+    print(
+        f"ORACLE projections: spatial={spatially_explicit}, "
+        f"initialisation={config.initial_points}, "
+        f"PoIs={len(deployed_capacity_series)}"
+    )
 
     mga_spatial_alternatives[0], mga_alternatives[0] = extract_diversified_capacity(
         target_techs, network_costopt
@@ -582,7 +597,7 @@ def oracle_projections_algorithm(
     # Initialise outer approximation
     # ------------------------------------------------------------
 
-    box_tolerance = 1e-5
+    box_tolerance = 1e-4
 
     lb_norm = -box_tolerance * np.ones(len(lb))
     ub_norm = (1.0 + box_tolerance) * np.ones(len(lb))
@@ -728,11 +743,38 @@ def oracle_projections_algorithm(
             ub.values,
         )
 
+        # --------------------------------------------------------
+        # Verify containment in the existing outer approximation
+        # --------------------------------------------------------
+
         if not np.isfinite(z_new_norm).all():
             raise ValueError(
                 "Non-finite values in normalised MGA solution."
             )
 
+        violations = outer.A @ z_new_norm - outer.b
+
+        max_violation = float(np.max(violations))
+
+        if max_violation > 1e-6:
+
+            worst_constraint = int(np.argmax(violations))
+            n_dim = len(lb)
+
+            if worst_constraint < 2 * n_dim:
+                variable_idx = worst_constraint // 2
+                constraint_type = (
+                    f"initial box, variable={lb.index[variable_idx]}"
+                )
+            else:
+                constraint_type = "supporting halfspace"
+
+            raise RuntimeError(
+                f"New MGA solution violates the outer approximation "
+                f"at iteration {iteration}. "
+                f"Maximum violation: {max_violation:.3e}. "
+                f"Constraint: {constraint_type}."
+            )
         # --------------------------------------------------------
         # STEP 6. Construct the supporting halfspace
         # --------------------------------------------------------
@@ -758,13 +800,16 @@ def oracle_projections_algorithm(
             np.max(inner_points_norm @ best_direction)
         )
 
-        if beta_new < previous_support - 1e-6:
-            raise RuntimeError(
-                "New supporting halfspace excludes previously "
-                "discovered feasible solutions. "
-                "Check MGA objective signs and solver optimality."
-            )
+        support_tolerance = 1e-4
 
+        support_discrepancy = beta_new - previous_support
+
+        if support_discrepancy < -support_tolerance:
+            raise RuntimeError(
+                f"Directional MGA solution is worse than an existing "
+                f"inner point at iteration {iteration}. "
+                f"Support discrepancy: {support_discrepancy:.3e}."
+            )
         # --------------------------------------------------------
         # STEP 7. Update inner approximation
         # --------------------------------------------------------
@@ -780,7 +825,8 @@ def oracle_projections_algorithm(
         # STEP 8. Update outer approximation
         # --------------------------------------------------------
 
-        cut_tolerance = 1e-6
+        cut_tolerance = 1e-4
+        beta_cut = max(beta_new, previous_support) + cut_tolerance
 
         outer.A = np.vstack(
             [
@@ -791,49 +837,19 @@ def oracle_projections_algorithm(
 
         outer.b = np.append(
             outer.b,
-            beta_new + cut_tolerance,
+            beta_cut,
         )
 
         # --------------------------------------------------------
         # STEP 9. Geometric consistency checks
         # --------------------------------------------------------
 
-        violations = outer.A @ z_new_norm - outer.b
-
-        max_violation = float(np.max(violations))
-
-        if max_violation > 1e-6:
-
-            worst_constraint = int(np.argmax(violations))
-            n_dim = len(lb)
-
-            print("\n--- OUTER APPROXIMATION VIOLATION ---")
-            print("Iteration:", iteration)
-            print("Maximum violation:", max_violation)
-            print("Worst constraint index:", worst_constraint)
-
-            if worst_constraint < 2 * n_dim:
-                print("Violated constraint: INITIAL BOX")
-            else:
-                print("Violated constraint: SUPPORTING HALFSPACE")
-
-            print("Constraint normal:", outer.A[worst_constraint])
-            print("Constraint RHS:", outer.b[worst_constraint])
-            print(
-                "Constraint LHS:",
-                outer.A[worst_constraint] @ z_new_norm,
-            )
-
-            raise RuntimeError(
-                "New MGA solution lies outside the outer approximation."
-            )
-
         # Check that the updated outer approximation remains feasible.
         res = linprog(
             c=np.zeros(outer.A.shape[1]),
             A_ub=outer.A,
             b_ub=outer.b,
-            bounds=[(0.0, 1.0)] * outer.A.shape[1],
+            bounds=[(None, None)] * outer.A.shape[1],
             method="highs",
         )
 

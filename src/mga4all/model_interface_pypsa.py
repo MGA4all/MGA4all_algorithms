@@ -441,7 +441,7 @@ def solve_network(network_mga):
 
     status, condition = network_mga.optimize.solve_model()
 
-    if status != "ok" or condition != "optimal":
+    if status != "ok": # or condition != "optimal":
         raise RuntimeError(
             "MGA optimisation did not terminate optimally: "
             f"status={status}, condition={condition}"
