@@ -6,12 +6,17 @@ import pandas as pd
 import pypsa
 from scipy.optimize import linprog
 
-from .exploration_metrics import _convex_hull
+from .exploration_metrics import (
+    _convex_hull,
+    calculate_doe_vesa,
+    calculate_projection_coverage,
+)
 from .mga_random_directions import generate_random_weights
 from .model_interface_pypsa import (
     add_slack_constraint,
     assign_mga_objective,
     create_mga_model,
+    extract_capacity_bounds,
     extract_diversified_capacity,
     extract_minimum_feasible_cost,
     extract_tech_carrier_pairs,
@@ -168,48 +173,147 @@ def generate_pairwise_edge_normals(
     tol: float = 1e-10,
 ):
     """
-    Generate outward edge normals of all pairwise projections
-    of the inner approximation.
+    Generate candidate search directions from all pairwise
+    projections of the inner approximation.
 
-    Returns candidate search directions in R^m.
+    Handles:
+        - Rank 2: polygon outward edge normals
+        - Rank 1: segment tangent and perpendicular directions
+        - Rank 0: positive and negative coordinate directions
+
+    Returns
+    -------
+    candidates : list[dict]
+        Each candidate contains:
+            pair: coordinate indices (i, j)
+            direction: search direction in R^m
+            edge: optional pair of 2D endpoints
     """
+
     points = np.asarray(inner_points_norm, dtype=float)
 
+    if points.ndim != 2:
+        raise ValueError("Expected a two-dimensional array.")
+
+    if not np.isfinite(points).all():
+        raise ValueError("Inner points contain non-finite values.")
+
     n_dim = points.shape[1]
+
+    if n_dim < 2:
+        raise ValueError("At least two dimensions are required.")
 
     candidates = []
 
     for i, j in combinations(range(n_dim), 2):
 
-        projected = points[:, [i, j]]
+        projected = np.unique(
+            points[:, [i, j]],
+            axis=0,
+        )
 
-        # Remove duplicate points
-        projected = np.unique(projected, axis=0)
+        # Treat projections with negligible observed variation
+        # in both coordinates as effectively rank zero.
+        geom_tol = 1e-4
 
-        if len(projected) < 3:
-            continue
+        coordinate_ranges = np.ptp(projected, axis=0)
 
-        hull_points = _convex_hull(projected)
+        if np.max(coordinate_ranges) <= geom_tol:
+            rank = 0
+        else:
+            centered = projected - projected.mean(axis=0)
 
-        if len(hull_points) < 3:
-            continue
+            rank = np.linalg.matrix_rank(
+                centered,
+                tol=tol,
+            )
 
-        n_edges = len(hull_points)
+        # Determine the affine dimension of the projection.
+        centered = projected - projected.mean(axis=0)
 
-        for k in range(n_edges):
+        rank = np.linalg.matrix_rank(
+            centered,
+            tol=tol,
+        )
 
-            p1 = hull_points[k]
-            p2 = hull_points[(k + 1) % n_edges]
+        directions_2d = []
 
-            edge = p2 - p1
+        # --------------------------------------------------------
+        # CASE 0: Single point
+        # --------------------------------------------------------
 
-            edge_length = np.linalg.norm(edge)
+        if rank == 0:
 
-            if edge_length <= tol:
-                continue
+            directions_2d = [
+                np.array([1.0, 0.0]),
+                np.array([-1.0, 0.0]),
+                np.array([0.0, 1.0]),
+                np.array([0.0, -1.0]),
+            ]
 
-            # Outward normal of counterclockwise polygon
-            normal_2d = np.array([edge[1], -edge[0]]) / edge_length
+        # --------------------------------------------------------
+        # CASE 1: Line segment
+        # --------------------------------------------------------
+
+        elif rank == 1:
+
+            # Find the two farthest points along the line.
+            _, _, vh = np.linalg.svd(
+                centered,
+                full_matrices=False,
+            )
+
+            tangent = vh[0]
+
+            tangent /= np.linalg.norm(tangent)
+
+            normal = np.array([-tangent[1], tangent[0]])
+
+            directions_2d = [
+                tangent,
+                -tangent,
+                normal,
+                -normal,
+            ]
+
+        # --------------------------------------------------------
+        # CASE 2: Two-dimensional polygon
+        # --------------------------------------------------------
+
+        else:
+
+            hull_points = _convex_hull(projected)
+
+            n_edges = len(hull_points)
+
+            for k in range(n_edges):
+
+                p1 = hull_points[k]
+                p2 = hull_points[(k + 1) % n_edges]
+
+                edge = p2 - p1
+
+                edge_length = np.linalg.norm(edge)
+
+                if edge_length <= tol:
+                    continue
+
+                # Outward normal of counterclockwise polygon.
+                normal = (
+                    np.array(
+                        [edge[1], -edge[0]],
+                        dtype=float,
+                    )
+                    / edge_length
+                )
+
+                directions_2d.append(normal)
+
+        # --------------------------------------------------------
+        # Lift directions into full-dimensional space
+        # --------------------------------------------------------
+
+        for normal_2d in directions_2d:
 
             direction = np.zeros(n_dim)
 
@@ -220,7 +324,6 @@ def generate_pairwise_edge_normals(
                 {
                     "pair": (i, j),
                     "direction": direction,
-                    "edge": (p1.copy(), p2.copy()),
                 }
             )
 
@@ -292,15 +395,41 @@ def rank_projection_gap_directions(
     min_gap: float = 1e-8,
 ):
     """
-    Generate candidate directions from pairwise hull edges,
-    calculate their support gaps, and rank them.
-
-    Returns
-    -------
-    ranked_candidates : list[dict]
-        Candidate directions ordered by decreasing support gap.
+    Generate permanent coordinate directions and pairwise
+    edge normals, calculate their support gaps, and rank them.
     """
-    candidates = generate_pairwise_edge_normals(inner_points_norm)
+
+    n_dim = inner_points_norm.shape[1]
+
+    candidates = []
+
+    # ------------------------------------------------------------
+    # 1. Generate permanent coordinate directions FIRST
+    # ------------------------------------------------------------
+
+    for i in range(n_dim):
+        for sign in (1.0, -1.0):
+
+            direction = np.zeros(n_dim)
+            direction[i] = sign
+
+            candidates.append(
+                {
+                    "pair": None,
+                    "direction": direction,
+                    "type": "coordinate",
+                    "coordinate": i,
+                }
+            )
+
+    # ------------------------------------------------------------
+    # 2. Generate pairwise edge normals SECOND
+    # ------------------------------------------------------------
+
+    candidates.extend(generate_pairwise_edge_normals(inner_points_norm))
+
+    if not candidates:
+        raise RuntimeError("No projection search directions could be generated.")
 
     # Remove duplicate directions
     unique_candidates = []
@@ -460,6 +589,26 @@ def oracle_projections_algorithm(
     elif spatial and initial_points == "all":
         mga_weights = generate_integer_weights(deployed_capacity_series, config)
     elif spatial and initial_points == "auto":
+
+        bounds_spatial, _ = extract_capacity_bounds(
+            network_mga,
+            config,
+        )
+
+        bounds_spatial = bounds_spatial.reindex(deployed_capacity_series.index)
+
+        if not np.isfinite(bounds_spatial[["lb", "ub"]].to_numpy(dtype=float)).all():
+            raise ValueError(
+                "Spatial auto initialisation requires finite "
+                "physical bounds for all selected PoIs."
+            )
+
+        if (bounds_spatial["ub"] < bounds_spatial["lb"]).any():
+            raise ValueError(
+                "Physical upper bounds must be greater than "
+                "or equal to physical lower bounds."
+            )
+
         temp_config = config.model_dump()
         temp_config["alternatives"] = 20
         temp_config["diversified_technologies"] = temp_config.pop(
@@ -503,54 +652,106 @@ def oracle_projections_algorithm(
     else:
         points = alternatives_dict_to_frame(mga_alternatives)
 
-    # Initial coordinate bounds from the generated alternatives
-    lb_full = points.min(axis=1)
-    ub_full = points.max(axis=1)
-
-    ranges_full = ub_full - lb_full
-
-    if not np.isfinite(ranges_full).all():
-        raise ValueError("Non-finite variable ranges in initial alternatives.")
-
     # ------------------------------------------------------------
-    # Identify constant dimensions
+    # Observed bounds from initial MGA alternatives
     # ------------------------------------------------------------
 
-    constant_tol = 1e-8
+    lb_observed = points.min(axis=1)
+    ub_observed = points.max(axis=1)
 
-    active_mask = ranges_full > constant_tol
+    ranges_observed = ub_observed - lb_observed
 
-    constant_variables = ranges_full.index[~active_mask]
+    if not np.isfinite(ranges_observed).all():
+        raise ValueError("Non-finite ranges in initial MGA alternatives.")
+
+    poi_index_full = points.index.copy()
+
+    constant_tol = 1e-4
+
+    use_physical_bounds = spatial and initial_points == "auto"
+
+    if use_physical_bounds:
+
+        # Physical bounds were already extracted in Step 0.
+        bounds_spatial = bounds_spatial.reindex(poi_index_full)
+
+        lb_physical = bounds_spatial["lb"]
+        ub_physical = bounds_spatial["ub"]
+
+        # Check that initial alternatives satisfy physical bounds.
+        bounds_tol = 1e-4
+
+        if (lb_observed < lb_physical - bounds_tol).any() or (
+            ub_observed > ub_physical + bounds_tol
+        ).any():
+            raise ValueError(
+                "Initial MGA alternatives violate extracted "
+                "physical capacity bounds."
+            )
+
+        # Remove only dimensions fixed by physical bounds.
+        active_mask = (ub_physical - lb_physical) > constant_tol
+
+        # Normalisation: observed ranges where available,
+        # physical ranges otherwise.
+        lb_normalisation = lb_observed.copy()
+        ub_normalisation = ub_observed.copy()
+
+        zero_observed_range = ranges_observed <= constant_tol
+
+        lb_normalisation.loc[zero_observed_range] = lb_physical.loc[zero_observed_range]
+
+        ub_normalisation.loc[zero_observed_range] = ub_physical.loc[zero_observed_range]
+
+        # Outer approximation uses physical bounds.
+        lb_outer = lb_physical
+        ub_outer = ub_physical
+
+    else:
+
+        # Existing behaviour for all other modes.
+        active_mask = ranges_observed > constant_tol
+
+        lb_normalisation = lb_observed
+        ub_normalisation = ub_observed
+
+        lb_outer = lb_observed
+        ub_outer = ub_observed
+
+    # ------------------------------------------------------------
+    # Restrict geometric exploration to active dimensions
+    # ------------------------------------------------------------
+
+    constant_variables = poi_index_full[~active_mask]
 
     if len(constant_variables) > 0:
         print(
-            "Removing constant dimensions from geometric exploration:",
+            "Removing constant dimensions:",
             constant_variables.tolist(),
         )
 
-    # Keep track of the full variable set
-    poi_index_full = points.index.copy()
-
-    # Restrict geometric exploration to active dimensions
     points = points.loc[active_mask]
 
-    lb = lb_full.loc[active_mask]
-    ub = ub_full.loc[active_mask]
+    lb = lb_normalisation.loc[active_mask]
+    ub = ub_normalisation.loc[active_mask]
+
+    lb_outer = lb_outer.loc[active_mask]
+    ub_outer = ub_outer.loc[active_mask]
 
     if len(lb) < 2:
         raise ValueError(
             "Projection-based exploration requires at least " "two active dimensions."
         )
 
+    ranges = ub - lb
+
+    if (ranges <= 0).any():
+        raise ValueError("Non-positive normalisation ranges.")
     # ------------------------------------------------------------
     # Check whether initial bounds are certified
     # ------------------------------------------------------------
 
-    initial_points_method = config.initial_points
-
-    bounds_certified = initial_points_method == "all" or (
-        not spatial and initial_points_method in ("all", "techs")
-    )
+    bounds_certified = use_physical_bounds or initial_points == "all" or not spatial
 
     if not bounds_certified:
         print(
@@ -584,8 +785,9 @@ def oracle_projections_algorithm(
 
     box_tolerance = 1e-4
 
-    lb_norm = -box_tolerance * np.ones(len(lb))
-    ub_norm = (1.0 + box_tolerance) * np.ones(len(lb))
+    lb_norm = ((lb_outer - lb) / ranges).to_numpy() - box_tolerance
+
+    ub_norm = ((ub_outer - lb) / ranges).to_numpy() + box_tolerance
 
     A, b = initialise_outer_approximation(
         lb_norm,
@@ -646,10 +848,21 @@ def oracle_projections_algorithm(
             max_support_gap,
         )
 
-        print(
-            "Selected coordinate pair:",
-            best_candidate["pair"],
-        )
+        if best_candidate["pair"] is None:
+
+            coordinate_idx = best_candidate["coordinate"]
+
+            print(
+                "Selected coordinate direction:",
+                lb.index[coordinate_idx],
+                "max" if best_direction[coordinate_idx] > 0 else "min",
+            )
+
+        else:
+            print(
+                "Selected coordinate pair:",
+                best_candidate["pair"],
+            )
 
         # --------------------------------------------------------
         # STEP 2B. Check convergence before another MGA solve
@@ -826,6 +1039,78 @@ def oracle_projections_algorithm(
 
         print("Number of outer constraints:", len(outer.b))
         print("Number of inner points:", len(inner_points_norm))
+
+        if iteration % 5 == 0:
+
+            coverage_df = calculate_projection_coverage(
+                inner_points_norm,
+                outer.A,
+                outer.b,
+                lb.index,
+            )
+
+            doe_vesa = calculate_doe_vesa(coverage_df)
+
+            print(f"DoE_VESA: {doe_vesa:.4f}")
+
+            valid_coverage = coverage_df.dropna(subset=["coverage"])
+
+            if not valid_coverage.empty:
+                worst_projection = valid_coverage.loc[
+                    valid_coverage["coverage"].idxmin()
+                ]
+
+                print(
+                    "Least explored projection:",
+                    worst_projection["poi_i"],
+                    "vs",
+                    worst_projection["poi_j"],
+                    f"(coverage={worst_projection['coverage']:.4f})",
+                )
+
+                print(
+                    "Inner area:",
+                    worst_projection["area_inner"],
+                    "Outer area:",
+                    worst_projection["area_outer"],
+                    "Inner vertices:",
+                    worst_projection["n_inner_vertices"],
+                )
+
+            # --------------------------------------------------------
+            # Diagnostic: singular values of a selected 2D projection
+            # --------------------------------------------------------
+
+            poi_i = worst_projection["poi_i"]
+            poi_j = worst_projection["poi_j"]
+
+            i = lb.index.get_loc(poi_i)
+            j = lb.index.get_loc(poi_j)
+
+            # Extract the 2D projection
+            projected = inner_points_norm[:, [i, j]]
+
+            # Centre the points
+            centered = projected - projected.mean(axis=0)
+
+            # Calculate singular values
+            singular_values = np.linalg.svd(
+                centered,
+                compute_uv=False,
+            )
+
+            s1, s2 = singular_values
+
+            ratio = s2 / s1 if s1 > 0 else 0.0
+
+            print(f"\n--- SVD diagnostic: {poi_i} vs {poi_j} ---")
+            print(f"First singular value: {s1:.6e}")
+            print(f"Second singular value: {s2:.6e}")
+            print(f"Singular value ratio: {ratio:.6e}")
+            print(
+                f"Affine rank (tol=1e-10): {np.linalg.matrix_rank(centered, tol=1e-10)}"
+            )
+            print(f"Coordinate ranges: {np.ptp(projected, axis=0)}")
 
         # --------------------------------------------------------
         # STEP 10. Store MGA alternative
