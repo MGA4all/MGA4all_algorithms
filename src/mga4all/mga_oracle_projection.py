@@ -704,21 +704,17 @@ def oracle_projections_algorithm(
         relative_range_tol = 1e-3
 
         # Use physical bounds when observed variability is too small
-        use_physical_scaling = (
-            (ranges_observed <= constant_tol)
-            | (
-                ranges_observed
-                < relative_range_tol * ranges_physical
-            )
+        use_physical_scaling = (ranges_observed <= constant_tol) | (
+            ranges_observed < relative_range_tol * ranges_physical
         )
 
-        lb_normalisation.loc[use_physical_scaling] = (
-            lb_physical.loc[use_physical_scaling]
-        )
+        lb_normalisation.loc[use_physical_scaling] = lb_physical.loc[
+            use_physical_scaling
+        ]
 
-        ub_normalisation.loc[use_physical_scaling] = (
-            ub_physical.loc[use_physical_scaling]
-        )
+        ub_normalisation.loc[use_physical_scaling] = ub_physical.loc[
+            use_physical_scaling
+        ]
 
         # Outer approximation uses physical bounds.
         lb_outer = lb_physical
@@ -952,78 +948,78 @@ def oracle_projections_algorithm(
         # --------------------------------------------------------
         # Verify containment in the existing outer approximation
         # --------------------------------------------------------
-#
-#
-#        # Identify the most violated outer constraint
-#        violations = outer.A @ z_new_norm - outer.b
-#
-#        worst_constraint = int(np.argmax(violations))
-#        max_violation = float(violations[worst_constraint])
-#
-#        n_dim = len(lb)
-#
-#        if max_violation > 1e-6:
-#
-#            if worst_constraint < 2 * n_dim:
-#
-#                variable_idx = worst_constraint // 2
-#                variable = lb.index[variable_idx]
-#
-#                is_upper = worst_constraint % 2 == 0
-#
-#                physical_value = z_new.loc[variable]
-#                physical_lower = lb_outer.loc[variable]
-#                physical_upper = ub_outer.loc[variable]
-#
-#                normalisation_lower = lb.loc[variable]
-#                normalisation_upper = ub.loc[variable]
-#
-#                normalisation_range = (
-#                    normalisation_upper - normalisation_lower
-#                )
-#
-#                print("\n--- OUTER BOX VIOLATION ---")
-#                print("Variable:", variable)
-#                print("Constraint:", "upper" if is_upper else "lower")
-#
-#                print("New physical capacity:", physical_value)
-#                print("Physical lower bound:", physical_lower)
-#                print("Physical upper bound:", physical_upper)
-#
-#                print("Normalisation lower:", normalisation_lower)
-#                print("Normalisation upper:", normalisation_upper)
-#                print("Normalisation range:", normalisation_range)
-#
-#                print(
-#                    "Physical lower violation:",
-#                    max(0.0, physical_lower - physical_value),
-#                )
-#
-#                print(
-#                    "Physical upper violation:",
-#                    max(0.0, physical_value - physical_upper),
-#                )
-#
-#                print(
-#                    "Normalised new capacity:",
-#                    z_new_norm[variable_idx],
-#                )
-#
-#                print(
-#                    "Normalised outer lower:",
-#                    lb_norm[variable_idx],
-#                )
-#
-#                print(
-#                    "Normalised outer upper:",
-#                    ub_norm[variable_idx],
-#                )
-#
-#                print("Maximum normalised violation:", max_violation)
-#
-#        if not np.isfinite(z_new_norm).all():
-#            raise ValueError("Non-finite values in normalised MGA solution.")
-#
+        #
+        #
+        #        # Identify the most violated outer constraint
+        #        violations = outer.A @ z_new_norm - outer.b
+        #
+        #        worst_constraint = int(np.argmax(violations))
+        #        max_violation = float(violations[worst_constraint])
+        #
+        #        n_dim = len(lb)
+        #
+        #        if max_violation > 1e-6:
+        #
+        #            if worst_constraint < 2 * n_dim:
+        #
+        #                variable_idx = worst_constraint // 2
+        #                variable = lb.index[variable_idx]
+        #
+        #                is_upper = worst_constraint % 2 == 0
+        #
+        #                physical_value = z_new.loc[variable]
+        #                physical_lower = lb_outer.loc[variable]
+        #                physical_upper = ub_outer.loc[variable]
+        #
+        #                normalisation_lower = lb.loc[variable]
+        #                normalisation_upper = ub.loc[variable]
+        #
+        #                normalisation_range = (
+        #                    normalisation_upper - normalisation_lower
+        #                )
+        #
+        #                print("\n--- OUTER BOX VIOLATION ---")
+        #                print("Variable:", variable)
+        #                print("Constraint:", "upper" if is_upper else "lower")
+        #
+        #                print("New physical capacity:", physical_value)
+        #                print("Physical lower bound:", physical_lower)
+        #                print("Physical upper bound:", physical_upper)
+        #
+        #                print("Normalisation lower:", normalisation_lower)
+        #                print("Normalisation upper:", normalisation_upper)
+        #                print("Normalisation range:", normalisation_range)
+        #
+        #                print(
+        #                    "Physical lower violation:",
+        #                    max(0.0, physical_lower - physical_value),
+        #                )
+        #
+        #                print(
+        #                    "Physical upper violation:",
+        #                    max(0.0, physical_value - physical_upper),
+        #                )
+        #
+        #                print(
+        #                    "Normalised new capacity:",
+        #                    z_new_norm[variable_idx],
+        #                )
+        #
+        #                print(
+        #                    "Normalised outer lower:",
+        #                    lb_norm[variable_idx],
+        #                )
+        #
+        #                print(
+        #                    "Normalised outer upper:",
+        #                    ub_norm[variable_idx],
+        #                )
+        #
+        #                print("Maximum normalised violation:", max_violation)
+        #
+        #        if not np.isfinite(z_new_norm).all():
+        #            raise ValueError("Non-finite values in normalised MGA solution.")
+        #
         violations = outer.A @ z_new_norm - outer.b
 
         max_violation = float(np.max(violations))
