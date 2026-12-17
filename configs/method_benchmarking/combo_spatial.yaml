@@ -2,7 +2,7 @@
 
 config_name: "combo"
 model_interface: pypsa
-cost_slack: 0.1
-alternatives: 80
+cost_slack: 0.05
+alternatives: 150
 spatially_explicit: True
 diversified_technologies: ["wind", "solar", "gas", "battery"]

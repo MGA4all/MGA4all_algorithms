@@ -9,6 +9,7 @@ import pypsa
 from scipy.optimize import linprog
 from scipy.spatial import cKDTree
 
+from .mga_random_directions import generate_random_weights
 from .model_interface_pypsa import (
     add_slack_constraint,
     assign_mga_objective,
@@ -18,6 +19,7 @@ from .model_interface_pypsa import (
     extract_minimum_feasible_cost,
     extract_oracle_poi_expressions,
     extract_oracle_projection_cut_normal,
+    extract_tech_carrier_pairs,
     match_config_techs_to_model_techs,
     solve_network,
 )
@@ -27,7 +29,7 @@ from .utils import (
     normalise_point,
     save_network,
 )
-from .validate import ORACLEConfig
+from .validate import ORACLEConfig, RandomDirectionsConfig
 
 
 @dataclass
@@ -98,6 +100,33 @@ def generate_integer_weights(
                 weights.loc[tech, f"{tech}-{direction}"] = 1
             elif direction == "max":
                 weights.loc[tech, f"{tech}-{direction}"] = -1
+    return weights
+
+
+def generate_integer_weights_grouped(
+    deployed_capacity_series: pd.Series,
+    groups: pd.Series,
+) -> pd.DataFrame:
+
+    categories = groups.unique()
+
+    columns = [
+        f"{cat}-{direction}" for cat in categories for direction in ("max", "min")
+    ]
+
+    weights = pd.DataFrame(
+        0.0,
+        index=deployed_capacity_series.index,
+        columns=columns,
+    )
+
+    for category in categories:
+
+        members = groups[groups == category].index
+
+        weights.loc[members, f"{category}-min"] = 1.0
+        weights.loc[members, f"{category}-max"] = -1.0
+
     return weights
 
 
@@ -376,13 +405,30 @@ def oracle_algorithm(
         target_techs, network_costopt
     )
     spatial = spatially_explicit
+    initial_points = config.initial_points
 
     # ------------------------------------------------------------
     # STEP 0. Initialise extreme points via targeted min/max
     # ------------------------------------------------------------
 
-    if spatial:
+    if spatial and initial_points == "techs":
+        groups = extract_tech_carrier_pairs(target_techs, network_mga)
+        mga_weights = generate_integer_weights_grouped(deployed_capacity_series, groups)
+    elif spatial and initial_points == "all":
         mga_weights = generate_integer_weights(deployed_capacity_series, config)
+    elif spatial and initial_points == "auto":
+        temp_config = config.model_dump()
+        temp_config["alternatives"] = 20
+        temp_config["diversified_technologies"] = temp_config.pop(
+            "intensified_technologies"
+        )
+        temp_config = RandomDirectionsConfig.model_validate(temp_config)
+        # Pre-compute all randomised weights
+        mga_weights = generate_random_weights(
+            index=deployed_capacity_series.index,
+            alternatives=temp_config.alternatives,
+            adaptive=True,
+        )
     else:
         mga_weights = generate_integer_weights(
             deployed_capacity_series_aggregate, config

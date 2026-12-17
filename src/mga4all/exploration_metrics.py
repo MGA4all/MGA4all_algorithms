@@ -8,6 +8,7 @@ Modified by Francesco Lombardi, 2026
 Changes:
 - Updated the functions to handle inputs in the format required by MGA4all project
 - Updated some of the function descriptions
+- Introduced additional metrics that are used for ORACLE
 - Created higher-level function that combines all metrics into a single dataframe
 - Created plotting functionalities to display the 2D convex hull projections of VESA
 
@@ -37,6 +38,7 @@ from itertools import combinations
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from scipy.optimize import linprog
 
 ###
 # Condensed metrics DataFrame--------------------
@@ -272,8 +274,8 @@ def _convex_hull(points):
 
     hull_points = hull_points[:hull_idx]
 
-    if hull_idx < 3:
-        return hull_points
+    if len(hull_points) > 1 and np.array_equal(hull_points[0], hull_points[-1]):
+        hull_points = hull_points[:-1]
 
     return hull_points
 
@@ -300,6 +302,221 @@ def _shoelace_area(points_buffered, num_points):
         area += points_buffered[i, 0] * points_buffered[j, 1]
         area -= points_buffered[j, 0] * points_buffered[i, 1]
     return abs(area) / 2.0
+
+
+###
+# Additional metrics mostly used in ORACLE
+###
+
+
+def outer_support_value(
+    direction: np.ndarray,
+    A: np.ndarray,
+    b: np.ndarray,
+):
+    """
+    Calculate the support value of a polytope A @ z <= b
+    along a given direction.
+    """
+    direction = np.asarray(direction, dtype=float)
+
+    result = linprog(
+        c=-direction,
+        A_ub=A,
+        b_ub=b,
+        bounds=[(None, None)] * len(direction),
+        method="highs",
+    )
+
+    if not result.success:
+        raise RuntimeError(f"Outer support LP failed: {result.message}")
+
+    return float(direction @ result.x), result.x
+
+
+def clip_polygon_halfspace(
+    polygon: np.ndarray,
+    normal: np.ndarray,
+    rhs: float,
+    tol: float = 1e-10,
+):
+    """
+    Clip a convex 2D polygon against:
+
+        normal @ x <= rhs
+
+    using Sutherland-Hodgman clipping.
+    """
+    polygon = np.asarray(polygon, dtype=float)
+
+    if len(polygon) == 0:
+        return polygon
+
+    clipped = []
+
+    for k in range(len(polygon)):
+        p1 = polygon[k]
+        p2 = polygon[(k + 1) % len(polygon)]
+
+        d1 = normal @ p1 - rhs
+        d2 = normal @ p2 - rhs
+
+        inside1 = d1 <= 0.0
+        inside2 = d2 <= 0.0
+
+        if inside1:
+            clipped.append(p1)
+
+        if inside1 != inside2:
+            denominator = d1 - d2
+
+            if abs(denominator) > 1e-14:
+                t = d1 / denominator
+                intersection = p1 + t * (p2 - p1)
+                clipped.append(intersection)
+
+    if not clipped:
+        return np.empty((0, 2))
+
+    return np.asarray(clipped)
+
+
+def calculate_projection_coverage(
+    inner_points_norm,
+    A,
+    b,
+    poi_index,
+):
+    """
+    Calculate inner and conservative outer projection areas
+    for every coordinate pair.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per coordinate pair.
+    """
+    points = np.asarray(inner_points_norm, dtype=float)
+
+    n_dim = points.shape[1]
+
+    records = []
+
+    for i, j in combinations(range(n_dim), 2):
+
+        projected = np.unique(
+            points[:, [i, j]],
+            axis=0,
+        )
+
+        # Inner polygon
+        hull = _convex_hull(projected)
+
+        area_inner = _convex_hull_area(projected)
+
+        # Candidate 2D support directions
+        directions = [
+            np.array([1.0, 0.0]),
+            np.array([-1.0, 0.0]),
+            np.array([0.0, 1.0]),
+            np.array([0.0, -1.0]),
+        ]
+
+        if len(hull) >= 3:
+            for k in range(len(hull)):
+                edge = hull[(k + 1) % len(hull)] - hull[k]
+
+                length = np.linalg.norm(edge)
+
+                if length <= 1e-10:
+                    continue
+
+                normal = np.array([edge[1], -edge[0]]) / length
+
+                directions.append(normal)
+
+        # Coordinate bounds of the outer approximation.
+        # These are obtained through support LPs.
+        supports = []
+
+        for normal_2d in directions:
+
+            direction = np.zeros(n_dim)
+            direction[i] = normal_2d[0]
+            direction[j] = normal_2d[1]
+
+            beta, _ = outer_support_value(
+                direction,
+                A,
+                b,
+            )
+
+            supports.append(beta)
+
+        # Construct bounding rectangle.
+        x_max = supports[0]
+        x_min = -supports[1]
+        y_max = supports[2]
+        y_min = -supports[3]
+
+        polygon = np.array(
+            [
+                [x_min, y_min],
+                [x_max, y_min],
+                [x_max, y_max],
+                [x_min, y_max],
+            ]
+        )
+
+        # Clip against remaining support halfspaces.
+        for normal, beta in zip(
+            directions[4:],
+            supports[4:],
+        ):
+            polygon = clip_polygon_halfspace(
+                polygon,
+                normal,
+                beta,
+            )
+
+            if len(polygon) == 0:
+                raise RuntimeError("Outer projection polygon became empty.")
+
+        if len(polygon) >= 3:
+            area_outer = _shoelace_area(
+                polygon,
+                len(polygon),
+            )
+        else:
+            area_outer = 0.0
+
+        coverage = area_inner / area_outer if area_outer > 1e-12 else np.nan
+
+        records.append(
+            {
+                "poi_i": poi_index[i],
+                "poi_j": poi_index[j],
+                "area_inner": area_inner,
+                "area_outer": area_outer,
+                "coverage": coverage,
+                "n_inner_vertices": len(hull),
+            }
+        )
+
+    return pd.DataFrame(records)
+
+
+def calculate_doe_vesa(coverage_df: pd.DataFrame):
+    """
+    Calculate the VESA-based degree of exploration.
+    """
+    area_inner = coverage_df["area_inner"].sum()
+    area_outer = coverage_df["area_outer"].sum()
+
+    if area_outer <= 0:
+        raise ValueError("Total outer projection area must be positive.")
+
+    return float(area_inner / area_outer)
 
 
 ###

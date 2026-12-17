@@ -2,8 +2,8 @@
 
 config_name: "spores"
 model_interface: pypsa
-cost_slack: 0.1
-alternatives: 10
+cost_slack: 0.05
+alternatives: 19
 spatially_explicit: True
 intensification_coefficient: [-1]
 diversified_technologies: ["wind", "solar", "gas", "battery"]

@@ -5,8 +5,15 @@ import pandas as pd
 import pypsa
 
 
-def alternatives_dict_to_frame(alternatives_dict: dict):
-    df = pd.DataFrame(alternatives_dict).fillna(0).round(2)
+def alternatives_dict_to_frame(
+    alternatives_dict: dict,
+    decimals: int | None = None,
+):
+    df = pd.DataFrame(alternatives_dict).fillna(0)
+
+    if decimals is not None:
+        df = df.round(decimals)
+
     return df
 
 
@@ -33,6 +40,33 @@ def normalise_point(z, lb, ub):
 
 def denormalise_point(z_norm, lb, ub):
     return 0.5 * (ub - lb) * (z_norm + 1.0) + lb
+
+
+def normalise_projection_point(point, lb, ub):
+    """
+    Normalise a point to [0, 1]^m.
+    """
+    point = np.asarray(point, dtype=float)
+    lb = np.asarray(lb, dtype=float)
+    ub = np.asarray(ub, dtype=float)
+
+    ranges = ub - lb
+
+    if np.any(ranges <= 0):
+        raise ValueError("Normalisation requires positive ranges.")
+
+    return (point - lb) / ranges
+
+
+def denormalise_projection_point(point, lb, ub):
+    """
+    Convert a point from [0, 1]^m to physical coordinates.
+    """
+    point = np.asarray(point, dtype=float)
+    lb = np.asarray(lb, dtype=float)
+    ub = np.asarray(ub, dtype=float)
+
+    return lb + point * (ub - lb)
 
 
 def normalise_l2(weights_series):
