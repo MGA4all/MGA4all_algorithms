@@ -5,8 +5,15 @@ import pandas as pd
 import pypsa
 
 
-def alternatives_dict_to_frame(alternatives_dict: dict):
-    df = pd.DataFrame(alternatives_dict).fillna(0).round(2)
+def alternatives_dict_to_frame(
+    alternatives_dict: dict,
+    decimals: int | None = None,
+):
+    df = pd.DataFrame(alternatives_dict).fillna(0)
+
+    if decimals is not None:
+        df = df.round(decimals)
+
     return df
 
 
